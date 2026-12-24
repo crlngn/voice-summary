@@ -1,0 +1,5 @@
+{
+  "name": "voice-summary",
+  "owner": { "name": "crlngn" },
+  "plugins": [{ "name": "voice-summary", "source": "./" }]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "voice-summary",
+  "version": "0.2.1",
+  "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",
+  "userConfig": {
+    "elevenlabs_api_key": {
+      "type": "string",
+      "title": "ElevenLabs API key",
+      "description": "The key the summaries are spoken with. Left empty, the ELEVENLABS_API_KEY environment variable is used.",
+      "sensitive": true,
+      "default": ""
+    },
+    "elevenlabs_voice_id": {
+      "type": "string",
+      "title": "ElevenLabs voice ID",
+      "description": "The ID of the voice to speak with, from your ElevenLabs voice library. /voice-summary voice <id> overrides it.",
+      "default": "21m00Tcm4TlvDq8ikWAM"
+    },
+    "elevenlabs_model": {
+      "type": "string",
+      "title": "ElevenLabs model",
+      "description": "The speech model: flash is fastest and cheapest, multilingual is the most expressive.",
+      "default": "eleven_flash_v2_5",
+      "options": ["eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2"]
+    }
+  }
+}
