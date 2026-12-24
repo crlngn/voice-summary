@@ -6,6 +6,10 @@ const ENABLED = 'enabled'
 const PROVIDER = 'provider'
 const VOICE = 'elevenlabs-voice'
 const SYSTEM_VOICE = 'voice'
+// The dialog that asks for the ElevenLabs key.
+const KEY_PANE = 'voice-summary-key'
+const KEY_NAME = 'ELEVENLABS_API_KEY'
+const KEY_FILE = '.env.local'
 
 type Provider = 'elevenlabs' | 'system'
 type Settings = { key: string; voiceId: string; model: string }
@@ -25,6 +29,89 @@ const RULES = [
 
 // The utterance under way, cut off when a newer one starts or a prompt is sent.
 let current: AbortController | undefined
+// Whether the key dialog has opened by itself in this session: it asks once,
+// and /voice-summary key opens it again.
+let hasAsked = false
+
+class MissingKey extends Error {
+  constructor() {
+    super('no ElevenLabs API key.')
+  }
+}
+
+// The key lives in .env.local in the mod's data folder, which is kept across
+// updates and is outside the mod's own (watched, shared) folder.
+const keyFilePath = async ($: EngineInterface): Promise<string> => {
+  const env = await $.process.hookEnv()
+  const folder = env.CLAUDE_PLUGIN_DATA
+  if (!folder) throw new Error('the mod has no data folder to keep the key in')
+
+  return `${folder}/${KEY_FILE}`
+}
+
+const readKeyFile = async ($: EngineInterface): Promise<string> => {
+  try {
+    return await $.fs.read(await keyFilePath($))
+  } catch {
+    // No file yet.
+    return ''
+  }
+}
+
+const isKeyLine = (line: string): boolean =>
+  /^\s*(export\s+)?ELEVENLABS_API_KEY\s*=/.test(line)
+
+const savedKey = async ($: EngineInterface): Promise<string> => {
+  const line = (await readKeyFile($)).split('\n').findLast(isKeyLine)
+  if (!line) return ''
+
+  return line
+    .slice(line.indexOf('=') + 1)
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+}
+
+// Writes the key, keeping every other line of the file.
+const saveKey = async ($: EngineInterface, key: string): Promise<string> => {
+  const path = await keyFilePath($)
+  const kept = (await readKeyFile($))
+    .split('\n')
+    .filter(line => line.trim() !== '' && !isKeyLine(line))
+  await $.fs.write(path, [...kept, `${KEY_NAME}=${key}`, ''].join('\n'))
+
+  return path
+}
+
+// What was pasted, down to the key: a whole `NAME=value` line and quotes
+// around the value are taken off.
+const toKey = (typed: string): string =>
+  typed
+    .trim()
+    .replace(/^(export\s+)?ELEVENLABS_API_KEY\s*=\s*/, '')
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .trim()
+
+const findKey = async (
+  $: EngineInterface,
+  settings: Settings,
+): Promise<string> =>
+  settings.key ||
+  (await savedKey($)) ||
+  (await $.env.get('ELEVENLABS_API_KEY')) ||
+  ''
+
+const openKeyDialog = async ($: EngineInterface): Promise<boolean> => {
+  const opened = await $.ui.open({
+    id: KEY_PANE,
+    title: 'ElevenLabs API key',
+    focus: true,
+    closeOnEscape: true,
+    holdToasts: true,
+    rows: 7,
+  })
+
+  return opened.isPlaced
+}
 
 const toPlain = (text: string): string =>
   text
@@ -71,12 +158,8 @@ const speakElevenLabs = async (
   settings: Settings,
   signal: AbortSignal,
 ): Promise<void> => {
-  const key = settings.key || (await $.env.get('ELEVENLABS_API_KEY')) || ''
-  if (!key) {
-    throw new Error(
-      'no ElevenLabs API key. Set ELEVENLABS_API_KEY, or the key in the mod options.',
-    )
-  }
+  const key = await findKey($, settings)
+  if (!key) throw new MissingKey()
   const stored = await $.store.get(VOICE)
   const voiceId =
     typeof stored === 'string' && stored ? stored : settings.voiceId
@@ -137,12 +220,17 @@ const speak = async (
         await speakElevenLabs($, text, settings, mine.signal)
       } catch (error) {
         if (mine.signal.aborted) return
-        // ElevenLabs could not speak: say why, and use the system voice so
-        // the summary is still heard.
-        const cause = error instanceof Error ? error.message : String(error)
-        $.ui.toast(`Voice summary: ${cause} Using the system voice.`, {
-          timeoutMs: 10000,
-        })
+        // ElevenLabs could not speak: use the system voice so the summary is
+        // still heard, and with no key, ask for one (once by itself).
+        if (error instanceof MissingKey && !hasAsked) {
+          hasAsked = true
+          void openKeyDialog($)
+        } else {
+          const cause = error instanceof Error ? error.message : String(error)
+          $.ui.toast(`Voice summary: ${cause} Using the system voice.`, {
+            timeoutMs: 10000,
+          })
+        }
         await speakSystem($, text, mine.signal)
       }
     }
@@ -170,8 +258,9 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: NAME,
       description:
-        'Speak a brief summary of each reply: on, off, test, voice <id>, provider <elevenlabs|system>, or nothing to toggle',
-      argumentHint: '[on|off|test|voice <id>|provider <elevenlabs|system>]',
+        'Speak a brief summary of each reply: on, off, test, key, voice <id>, provider <elevenlabs|system>, or nothing to toggle',
+      argumentHint:
+        '[on|off|test|key|voice <id>|provider <elevenlabs|system>]',
     })
     if (await isOn($)) $.ui.status('voice summary on')
 
@@ -208,6 +297,16 @@ export const register: Register = (on, options) => {
       )
     }
 
+    if (action === 'key') {
+      hasAsked = true
+
+      return shown(
+        (await openKeyDialog($))
+          ? 'Asking for the ElevenLabs API key in a dialog.'
+          : 'The key dialog could not be shown here.',
+      )
+    }
+
     if (action === 'test') {
       void speak($, 'Voice summary is working.', settings)
 
@@ -216,7 +315,7 @@ export const register: Register = (on, options) => {
 
     if (action !== '' && action !== 'on' && action !== 'off') {
       return shown(
-        `Usage: /${NAME} [on|off|test|voice <id>|provider <elevenlabs|system>]`,
+        `Usage: /${NAME} [on|off|test|key|voice <id>|provider <elevenlabs|system>]`,
       )
     }
 
@@ -224,11 +323,64 @@ export const register: Register = (on, options) => {
     await $.store.set(ENABLED, turnOn)
     $.ui.status(turnOn ? 'voice summary on' : undefined)
     if (!turnOn) current?.abort()
+    // Turned on for ElevenLabs with no key anywhere: ask for it now.
+    if (
+      turnOn &&
+      (await providerOf($)) === 'elevenlabs' &&
+      !(await findKey($, settings))
+    ) {
+      hasAsked = true
+      void openKeyDialog($)
+    }
 
     return shown(
       turnOn
         ? 'Voice summaries are on: each reply will be summarized aloud.'
         : 'Voice summaries are off.',
+    )
+  })
+
+  // The key dialog. What is typed goes from the field to the key file: it is
+  // not sent as a prompt, shown back, logged or put in the conversation.
+  on('ui.render', { component: 'Pane', requestId: KEY_PANE }, async ($, e) => {
+    const { Box, Text, Input } = $.ui.resolve(e)
+
+    const save = async (typed: string): Promise<void> => {
+      const key = toKey(typed)
+      if (!key) return
+      try {
+        const path = await saveKey($, key)
+        await $.ui.close({ id: KEY_PANE })
+        $.ui.toast(`ElevenLabs key saved to ${path}`, { timeoutMs: 10000 })
+        void speak($, 'Voice summary is working.', settings)
+      } catch (error) {
+        const cause = error instanceof Error ? error.message : String(error)
+        $.ui.toast(`Voice summary: the key was not saved: ${cause}`, {
+          timeoutMs: 10000,
+        })
+      }
+    }
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Text>
+          Voice summaries need an ElevenLabs API key to speak with an
+          ElevenLabs voice. Paste yours to save it.
+        </Text>
+        <Input
+          key="key"
+          label="API key"
+          placeholder="sk_..."
+          submitLabel="save"
+          autoFocus
+          onSubmit={typed => void save(typed)}
+        />
+        <Text dimColor>
+          Saved on this computer in {KEY_FILE}, in the mod's data folder. It
+          stays out of the conversation. Escape closes this and keeps the
+          system voice.
+        </Text>
+      </Box>
     )
   })
 

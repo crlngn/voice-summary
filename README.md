@@ -11,6 +11,7 @@ ElevenLabs voice, or with the system voice (`say` on macOS).
 | `/voice-summary` | Toggles spoken summaries on or off |
 | `/voice-summary on` / `off` | Turns them on or off |
 | `/voice-summary test` | Speaks a test line |
+| `/voice-summary key` | Opens the dialog that saves the ElevenLabs API key |
 | `/voice-summary voice <id>` | Sets the voice for the current provider |
 | `/voice-summary provider <elevenlabs\|system>` | Chooses who speaks |
 
@@ -18,12 +19,18 @@ Sending a new prompt cuts off a summary that is still being spoken.
 
 ## Setup
 
-ElevenLabs needs an API key: set it in the mod's options, or export
-`ELEVENLABS_API_KEY` where Claude Code starts. The voice ID and the speech
-model are options too.
+ElevenLabs needs an API key. With none, the mod asks for it in a dialog the
+first time it would speak, and when summaries are turned on;
+`/voice-summary key` opens the dialog at any time. The key you paste is saved
+to `.env.local` in the mod's data folder on your computer (a toast names the
+path). It is not sent as a prompt and does not enter the conversation.
 
-With no key, or when ElevenLabs cannot speak, a toast says why and the summary
-is read with the system voice instead.
+The key is looked for in this order: the mod's options, that `.env.local`,
+then the `ELEVENLABS_API_KEY` environment variable. The voice ID and the
+speech model are options too.
+
+With no key, or when ElevenLabs cannot speak, the summary is read with the
+system voice instead.
 
 ## Install
 

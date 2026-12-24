@@ -1,12 +1,12 @@
 {
   "name": "voice-summary",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",
   "userConfig": {
     "elevenlabs_api_key": {
       "type": "string",
       "title": "ElevenLabs API key",
-      "description": "The key the summaries are spoken with. Left empty, the ELEVENLABS_API_KEY environment variable is used.",
+      "description": "The key the summaries are spoken with. Left empty, the key saved from the mod's own dialog is used, then the ELEVENLABS_API_KEY environment variable.",
       "sensitive": true,
       "default": ""
     },
