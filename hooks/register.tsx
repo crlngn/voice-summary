@@ -266,7 +266,7 @@ const shown = (text: string) => ({ text, isTextDisplayOnly: true as const })
 export const register: Register = (on, options) => {
   const settings: Settings = {
     key: String(options.elevenlabs_api_key ?? ''),
-    voiceId: String(options.elevenlabs_voice_id ?? 'uYXf8XasLslADfZ2MB4u'),
+    voiceId: String(options.elevenlabs_voice_id ?? 'ogwqBH5bbF03DSbNiRNN'),
     model: String(options.elevenlabs_model ?? 'eleven_v4_turbo'),
   }
 

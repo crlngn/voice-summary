@@ -1,6 +1,6 @@
 {
   "name": "voice-summary",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "license": "MIT",
   "author": { "name": "crlngn" },
   "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",
@@ -16,7 +16,7 @@
       "type": "string",
       "title": "ElevenLabs voice ID",
       "description": "The ID of the voice to speak with, from your ElevenLabs voice library. /voice-summary voice <id> overrides it.",
-      "default": "uYXf8XasLslADfZ2MB4u"
+      "default": "ogwqBH5bbF03DSbNiRNN"
     },
     "elevenlabs_model": {
       "type": "string",
