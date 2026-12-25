@@ -10,9 +10,9 @@ ElevenLabs voice, or with the system voice (`say` on macOS).
 | --- | --- |
 | `/voice-summary` | Toggles spoken summaries on or off |
 | `/voice-summary on` / `off` | Turns them on or off |
-| `/voice-summary test` | Speaks a test line |
+| `/voice-summary test [phrase]` | Speaks a test line, or the phrase you give |
 | `/voice-summary key` | Opens the dialog that saves the ElevenLabs API key |
-| `/voice-summary voice <id>` | Sets the voice for the current provider |
+| `/voice-summary voice <id> [phrase]` | Sets the voice for the current provider and speaks a sample, or the phrase you give |
 | `/voice-summary provider <elevenlabs\|system>` | Chooses who speaks |
 
 Sending a new prompt cuts off a summary that is still being spoken.

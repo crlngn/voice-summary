@@ -245,13 +245,16 @@ const speak = async (
   $: EngineInterface,
   answer: string,
   settings: Settings,
+  isVerbatim = false,
 ): Promise<void> => {
   current?.abort()
   const mine = new AbortController()
   current = mine
 
+  // What was to be said, kept so it can be shown when no voice can say it.
+  let text = ''
   try {
-    const text = await summarize($, answer, mine.signal)
+    text = isVerbatim ? answer : await summarize($, answer, mine.signal)
     if (!text || mine.signal.aborted) return
 
     if ((await providerOf($)) === 'system') {
@@ -278,10 +281,23 @@ const speak = async (
   } catch (error) {
     if (!mine.signal.aborted) {
       const cause = error instanceof Error ? error.message : String(error)
-      $.ui.toast(`Voice summary: ${cause}`, { timeoutMs: 10000 })
+      // No voice could speak: the summary is shown as text instead.
+      $.ui.toast(
+        text
+          ? `Voice summary (not spoken: ${cause}): ${text}`
+          : `Voice summary: ${cause}`,
+        { timeoutMs: 15000 },
+      )
     }
   }
 }
+
+// A line spoken exactly as given: a test phrase, a voice sample.
+const speakLine = (
+  $: EngineInterface,
+  line: string,
+  settings: Settings,
+): Promise<void> => speak($, line, settings, true)
 
 const isOn = async ($: EngineInterface): Promise<boolean> =>
   (await $.store.get(ENABLED)) === true
@@ -299,9 +315,9 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: NAME,
       description:
-        'Speak a brief summary of each reply: on, off, test, key, voice <id>, provider <elevenlabs|system>, or nothing to toggle',
+        'Speak a brief summary of each reply: on, off, test [phrase], key, voice <id> [phrase], provider <elevenlabs|system>, or nothing to toggle',
       argumentHint:
-        '[on|off|test|key|voice <id>|provider <elevenlabs|system>]',
+        '[on|off|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
     })
     if (await isOn($)) $.ui.status('voice summary on')
 
@@ -315,14 +331,18 @@ export const register: Register = (on, options) => {
 
     if (action === 'voice') {
       const system = (await providerOf($)) === 'system'
-      await $.store.set(system ? SYSTEM_VOICE : VOICE, value)
+      // An ElevenLabs voice is its ID alone, and what follows it is a phrase
+      // to try it with. A system voice's name may hold spaces.
+      const [id = '', ...words] = system ? [value] : rest
+      const phrase = words.join(' ')
+      await $.store.set(system ? SYSTEM_VOICE : VOICE, id)
       const which = system ? 'system' : 'ElevenLabs'
       // A sample, so the voice is heard as it is chosen.
-      void speak($, 'This is how your summaries will sound.', settings)
+      void speakLine($, phrase || 'This is how your summaries will sound.', settings)
 
       return shown(
-        value
-          ? `Voice summaries will use the ${which} voice "${value}".`
+        id
+          ? `Voice summaries will use the ${which} voice "${id}".`
           : `Voice summaries will use the default ${which} voice.`,
       )
     }
@@ -351,14 +371,14 @@ export const register: Register = (on, options) => {
     }
 
     if (action === 'test') {
-      void speak($, 'Voice summary is working.', settings)
+      void speakLine($, value || 'Voice summary is working.', settings)
 
       return shown(`Speaking a test line with ${await providerOf($)}.`)
     }
 
     if (action !== '' && action !== 'on' && action !== 'off') {
       return shown(
-        `Usage: /${NAME} [on|off|test|key|voice <id>|provider <elevenlabs|system>]`,
+        `Usage: /${NAME} [on|off|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]`,
       )
     }
 

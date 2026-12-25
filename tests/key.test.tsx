@@ -195,7 +195,7 @@ test('a model ElevenLabs refuses is spoken with flash', async ($, on) => {
 
 // The voice follows the turn unawaited: let that work finish.
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 50; i++) await Promise.resolve()
+  for (let i = 0; i < 500; i++) await Promise.resolve()
 }
 
 test('a short reply holding code is summarized, not read out', async ($, on) => {
@@ -241,4 +241,28 @@ test('a short reply holding code is summarized, not read out', async ($, on) => 
 
   expect(asked.length).toBe(1)
   expect(spoken).toEqual(['I set the voice you picked.', 'Done, the tests pass.'])
+})
+
+test('with no voice at all the summary is shown as text', async ($, on) => {
+  mock.store(on, { enabled: true, provider: 'system' })
+  on('audio.speak', () => ({ deny: 'no synthesizer' }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  await $.turn.complete({
+    durationMs: 1,
+    isAborted: false,
+    reason: 'answer',
+    turnId: 'a',
+    answer: 'Done, the tests pass.',
+  })
+  await settle()
+
+  expect(toasts.at(-1)).toContain('Done, the tests pass.')
+  expect(toasts.at(-1)).toContain('no synthesizer')
 })

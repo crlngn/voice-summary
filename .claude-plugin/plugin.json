@@ -1,6 +1,6 @@
 {
   "name": "voice-summary",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",
   "userConfig": {
     "elevenlabs_api_key": {
