@@ -19,41 +19,56 @@ Sending a new prompt cuts off a summary that is still being spoken.
 
 ## Setup
 
-ElevenLabs needs an API key. With none, the mod asks for it in a dialog the
-first time it would speak, and when summaries are turned on;
-`/voice-summary key` opens the dialog at any time. The key you paste is saved
-to `.env.local` in the mod's data folder on your computer (a toast names the
-path). It is not sent as a prompt and does not enter the conversation.
+ElevenLabs needs an API key. Set it in the mod's options, or paste it into
+the mod's own dialog: with no key, the dialog opens the first time the mod
+would speak and when summaries are turned on, and `/voice-summary key` opens
+it at any time. A key pasted there is kept in the mod's own store on your
+computer. It is not sent as a prompt and does not enter the conversation.
+
+The mod does not read the key, or anything else, from your environment
+variables.
 
 The dialog also has an optional voice ID field: paste an ID from your
 ElevenLabs voice library to use that voice. `/voice-summary voice <id>` changes
-it later and speaks a sample.
-
-The key is looked for in this order: the mod's options, that `.env.local`,
-then the `ELEVENLABS_API_KEY` environment variable. The voice ID and the
-speech model are options too.
+it later and speaks a sample. The voice ID and the speech model are options
+too.
 
 With no key, or when ElevenLabs cannot speak, the summary is read with the
-system voice instead.
+system voice instead. With no voice at all, it is shown as text.
 
 ## What it runs, sends and stores
 
-- **To a Claude model:** when a turn ends, the text of the reply (its first
-  12,000 characters) is sent through your Claude Code session to a small
-  Claude model, which writes the spoken summary. A short reply with no code in
-  it is spoken as it is and is not sent.
-- **To ElevenLabs:** the summary text, your voice ID, the model name and your
-  API key are sent to `api.elevenlabs.io` over HTTPS, and the audio that comes
-  back is played. This is the only outside host the mod contacts. With the
-  system voice chosen, nothing is sent to ElevenLabs.
-- **Your API key:** read from the mod's options, from the `.env.local` file
-  the mod's dialog writes in its data folder, or from the
-  `ELEVENLABS_API_KEY` environment variable. It is sent only to ElevenLabs. It
-  is not logged, shown in a toast or added to the conversation.
-- **On your computer:** the mod keeps whether it is on, the provider and the
-  voice in its own store, and writes the `.env.local` file above. It reads and
-  writes no other files and runs no other programs. Speech is played by the
-  system's own audio player and synthesizer.
+**Hosts.** The mod contacts one outside host, `api.elevenlabs.io`, over HTTPS,
+at one address: the text-to-speech endpoint for the chosen voice. It fetches
+nothing else, and nothing it fetches is run: the answer is audio, which is
+played.
+
+**What it sends.**
+
+- To a Claude model, through your Claude Code session: when a turn ends, the
+  text of the reply (its first 12,000 characters), to get the spoken summary
+  back. A short reply with no code in it is spoken as it is and is not sent.
+- To ElevenLabs: the summary text, the voice ID, the model name and your API
+  key. With the system voice chosen, nothing is sent to ElevenLabs.
+
+**What it reads.** The finished reply of each turn in the main conversation,
+and its own settings. It reads no files and no environment variables.
+
+**What it writes.** No files. Its own store holds whether it is on, the
+provider, the voice, and the key pasted into its dialog.
+
+**What it runs.** No commands, processes or tools. Speech is played by the
+system's own audio player and synthesizer. It adds one slash command,
+`/voice-summary`.
+
+**What its hooks do.**
+
+- When a turn completes, it reads the reply, after the turn has ended, and
+  speaks its summary. It does not change the reply or the turn.
+- When a prompt is submitted, it stops a summary that is still being spoken.
+  It does not read or change the prompt.
+- When `/voice-summary` runs, it changes the settings above.
+- It draws its key dialog.
 
 ## Install
 

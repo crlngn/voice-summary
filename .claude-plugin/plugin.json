@@ -1,6 +1,6 @@
 {
   "name": "voice-summary",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "license": "MIT",
   "author": { "name": "crlngn" },
   "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",
@@ -8,7 +8,7 @@
     "elevenlabs_api_key": {
       "type": "string",
       "title": "ElevenLabs API key",
-      "description": "The key the summaries are spoken with. Left empty, the key saved from the mod's own dialog is used, then the ELEVENLABS_API_KEY environment variable.",
+      "description": "The key the summaries are spoken with. Left empty, the key pasted into the mod's own dialog is used.",
       "sensitive": true,
       "default": ""
     },

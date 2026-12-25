@@ -8,8 +8,8 @@ const VOICE = 'elevenlabs-voice'
 const SYSTEM_VOICE = 'voice'
 // The dialog that asks for the ElevenLabs key.
 const KEY_PANE = 'voice-summary-key'
-const KEY_NAME = 'ELEVENLABS_API_KEY'
-const KEY_FILE = '.env.local'
+// Where the key from the dialog is kept: the mod's own store.
+const KEY = 'elevenlabs-key'
 // The model tried again with when ElevenLabs refuses the chosen one.
 const SAFE_MODEL = 'eleven_flash_v2_5'
 
@@ -47,66 +47,25 @@ class MissingKey extends Error {
   }
 }
 
-// The key lives in .env.local in the mod's data folder, which is kept across
-// updates and is outside the mod's own (watched, shared) folder.
-const keyFilePath = async ($: EngineInterface): Promise<string> => {
-  const env = await $.process.hookEnv()
-  const folder = env.CLAUDE_PLUGIN_DATA
-  if (!folder) throw new Error('the mod has no data folder to keep the key in')
-
-  return `${folder}/${KEY_FILE}`
-}
-
-const readKeyFile = async ($: EngineInterface): Promise<string> => {
-  try {
-    return await $.fs.read(await keyFilePath($))
-  } catch {
-    // No file yet.
-    return ''
-  }
-}
-
-const isKeyLine = (line: string): boolean =>
-  /^\s*(export\s+)?ELEVENLABS_API_KEY\s*=/.test(line)
-
-const savedKey = async ($: EngineInterface): Promise<string> => {
-  const line = (await readKeyFile($)).split('\n').findLast(isKeyLine)
-  if (!line) return ''
-
-  return line
-    .slice(line.indexOf('=') + 1)
-    .trim()
-    .replace(/^(['"])(.*)\1$/, '$2')
-}
-
-// Writes the key, keeping every other line of the file.
-const saveKey = async ($: EngineInterface, key: string): Promise<string> => {
-  const path = await keyFilePath($)
-  const kept = (await readKeyFile($))
-    .split('\n')
-    .filter(line => line.trim() !== '' && !isKeyLine(line))
-  await $.fs.write(path, [...kept, `${KEY_NAME}=${key}`, ''].join('\n'))
-
-  return path
-}
-
-// What was pasted, down to the key: a whole `NAME=value` line and quotes
-// around the value are taken off.
+// What was pasted, down to the key: a `NAME=value` line loses its name, and
+// quotes around the value are taken off.
 const toKey = (typed: string): string =>
   typed
     .trim()
-    .replace(/^(export\s+)?ELEVENLABS_API_KEY\s*=\s*/, '')
+    .replace(/^(export\s+)?[A-Za-z_]+\s*=\s*/, '')
     .replace(/^(['"])(.*)\1$/, '$2')
     .trim()
 
+// The key comes from the mod's options, else from what the dialog saved.
 const findKey = async (
   $: EngineInterface,
   settings: Settings,
-): Promise<string> =>
-  settings.key ||
-  (await savedKey($)) ||
-  (await $.env.get('ELEVENLABS_API_KEY')) ||
-  ''
+): Promise<string> => {
+  if (settings.key) return settings.key
+  const saved = await $.store.get(KEY)
+
+  return typeof saved === 'string' ? saved : ''
+}
 
 const openKeyDialog = async ($: EngineInterface): Promise<boolean> => {
   typedKey = ''
@@ -430,7 +389,10 @@ export const register: Register = (on, options) => {
       }
       try {
         const saved: string[] = []
-        if (key) saved.push(`key saved to ${await saveKey($, key)}`)
+        if (key) {
+          await $.store.set(KEY, key)
+          saved.push('key saved')
+        }
         if (voice) {
           await $.store.set(VOICE, voice)
           saved.push(`voice set to ${voice}`)
@@ -483,8 +445,8 @@ export const register: Register = (on, options) => {
           <Button key="save" label="Save" onPress={() => void save()} />
         </Box>
         <Text dimColor>
-          The key is saved on this computer in {KEY_FILE}, in the mod's data
-          folder, and stays out of the conversation. Fill the voice ID before
+          The key is saved on this computer in the mod's own store, and stays
+          out of the conversation. Fill the voice ID before
           saving if you want one. Escape closes this and keeps the system
           voice.
         </Text>

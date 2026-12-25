@@ -17,28 +17,16 @@ const PANE = {
 // A made-up value in no real key's format.
 const TYPED = 'test-value-123'
 
-test('a pasted key goes to .env.local and nowhere else', async ($, on) => {
+test('a pasted key is kept by the mod and sent only to ElevenLabs', async ($, on) => {
   const session = mock.session(on)
   mock.store(on)
-  const files = new Map<string, string>([['/data/.env.local', 'OTHER=1\n']])
   const sent: string[] = []
+  const hosts: string[] = []
   const toasts: string[] = []
   const logs: string[] = []
   let closed = 0
   let played = 0
 
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
-  on('fs.read', (_, e) => {
-    const text = files.get(e.path)
-    if (text === undefined) throw new Error('ENOENT')
-
-    return { value: text }
-  })
-  on('fs.write', (_, e) => {
-    files.set(e.path, e.text)
-
-    return { value: undefined }
-  })
   on('ui.close', () => {
     closed++
 
@@ -56,6 +44,7 @@ test('a pasted key goes to .env.local and nowhere else', async ($, on) => {
   })
   on('http.fetch', (_, e) => {
     sent.push(String(e.init?.headers?.['xi-api-key']))
+    hosts.push(new URL(e.url).host)
 
     return {
       value: {
@@ -73,13 +62,9 @@ test('a pasted key goes to .env.local and nowhere else', async ($, on) => {
   })
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    files.set('/data/.env.local', 'OTHER=1\n')
     const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.input({ key: 'key', text: `  ELEVENLABS_API_KEY="${TYPED}" ` })
+    await ui.input({ key: 'key', text: `  SOME_NAME="${TYPED}" ` })
 
-    expect(files.get('/data/.env.local')).toBe(
-      `OTHER=1\nELEVENLABS_API_KEY=${TYPED}\n`,
-    )
     // The saved key is the one ElevenLabs is then called with.
     expect(sent.at(-1)).toBe(TYPED)
     await ui.unmount()
@@ -87,6 +72,7 @@ test('a pasted key goes to .env.local and nowhere else', async ($, on) => {
 
   expect(closed).toBe(2)
   expect(played).toBe(2)
+  expect(new Set(hosts)).toEqual(new Set(['api.elevenlabs.io']))
   // Nothing of the key reaches the conversation, a toast or a log line.
   expect(JSON.stringify(session)).not.toContain(TYPED)
   expect(toasts.join('\n')).not.toContain(TYPED)
@@ -94,9 +80,9 @@ test('a pasted key goes to .env.local and nowhere else', async ($, on) => {
 })
 
 test('an empty submit saves nothing', async ($, on) => {
-  let writes = 0
-  on('fs.write', () => {
-    writes++
+  let closed = 0
+  on('ui.close', () => {
+    closed++
 
     return { value: undefined }
   })
@@ -104,25 +90,13 @@ test('an empty submit saves nothing', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.input({ key: 'key', text: '   ' })
 
-  expect(writes).toBe(0)
+  // The dialog stays open: nothing was saved.
+  expect(closed).toBe(0)
   await ui.unmount()
 })
 
 test('a voice ID typed beside the key is stored with it', async ($, on) => {
-  const store = mock.store(on)
-  const files = new Map<string, string>()
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
-  on('fs.read', (_, e) => {
-    const text = files.get(e.path)
-    if (text === undefined) throw new Error('ENOENT')
-
-    return { value: text }
-  })
-  on('fs.write', (_, e) => {
-    files.set(e.path, e.text)
-
-    return { value: undefined }
-  })
+  mock.store(on)
   on('ui.close', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   const urls: string[] = []
@@ -145,16 +119,12 @@ test('a voice ID typed beside the key is stored with it', async ($, on) => {
   await ui.input({ key: 'key', text: TYPED, kind: 'change' })
   await ui.press({ key: 'save' })
 
-  expect(files.get('/data/.env.local')).toBe(`ELEVENLABS_API_KEY=${TYPED}\n`)
   expect(urls.at(-1)).toContain('/text-to-speech/Voice123/')
-  expect(JSON.stringify(store)).not.toContain(TYPED)
   await ui.unmount()
 })
 
 test('a model ElevenLabs refuses is spoken with flash', async ($, on) => {
-  mock.store(on)
-  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
-  on('fs.read', () => ({ value: `ELEVENLABS_API_KEY=${TYPED}\n` }))
+  mock.store(on, { 'elevenlabs-key': TYPED })
   on('ui.close', () => ({ value: undefined }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
