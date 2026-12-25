@@ -1,6 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 const NAME = 'voice-summary'
+// The command that speaks the last reply's summary when asked, on or off.
+const SPEAK = 'speak'
 // Kept in the mod's store, so the choices hold across sessions.
 const ENABLED = 'enabled'
 const PROVIDER = 'provider'
@@ -40,6 +42,12 @@ let hasAsked = false
 // What the dialog's fields hold as the person types, read when they save.
 let typedKey = ''
 let typedVoice = ''
+// What the person first asked in this session, and the few words made from it
+// that name the session aloud when several sessions are speaking.
+let firstPrompt = ''
+let label = ''
+// The main conversation's last finished reply, for /speak.
+let lastAnswer = ''
 
 class MissingKey extends Error {
   constructor() {
@@ -200,6 +208,128 @@ const speakSystem = async (
   })
 }
 
+// One voice at a time across sessions. The store is shared by every session,
+// so the one that speaks holds a lease in it and the others wait their turn.
+const TURN = 'speaking'
+// `working:<session id>` holds when that session's turn started, while it runs.
+const WORKING = 'working:'
+// How long a lease holds if its session never gives it back.
+const LEASE_MS = 90_000
+// How long a session waits for the others before it speaks over them.
+const QUEUE_MS = 120_000
+const POLL_MS = 400
+// Another session that spoke this recently makes this one say which it is.
+const RECENT_MS = 120_000
+// A session marked as working for longer than this is taken to have gone.
+const STALE_MS = 30 * 60_000
+
+type Lease = { owner: string; until: number }
+
+const toLease = (value: unknown): Lease | undefined => {
+  const lease = value as Partial<Lease> | null | undefined
+
+  return typeof lease?.owner === 'string' && typeof lease.until === 'number'
+    ? { owner: lease.owner, until: lease.until }
+    : undefined
+}
+
+// Waits until no other session is speaking and takes the lease. Answers
+// whether another session is speaking or spoke a moment ago.
+const takeTurn = async (
+  $: EngineInterface,
+  signal: AbortSignal,
+): Promise<boolean> => {
+  const me = await $.session.id()
+  const startedAt = await $.clock.now()
+  let isShared = false
+  for (;;) {
+    const now = await $.clock.now()
+    const held = await $.store.get(TURN, { isVersioned: true })
+    const lease = toLease(held.value)
+    const isTheirs = lease !== undefined && lease.owner !== me
+    if (isTheirs && now - lease.until < RECENT_MS) isShared = true
+    if (!isTheirs || lease.until <= now || now - startedAt >= QUEUE_MS) {
+      const taken = await $.store.set(
+        TURN,
+        { owner: me, until: now + LEASE_MS },
+        { ifVersion: held.version },
+      )
+      if (taken.isSet) return isShared
+    } else {
+      await $.clock.sleep(POLL_MS, { signal })
+    }
+  }
+}
+
+// Gives the lease back, leaving who spoke last and when.
+const endTurn = async ($: EngineInterface): Promise<void> => {
+  const me = await $.session.id()
+  const held = await $.store.get(TURN, { isVersioned: true })
+  if (toLease(held.value)?.owner !== me) return
+  await $.store.set(
+    TURN,
+    { owner: me, until: await $.clock.now() },
+    { ifVersion: held.version },
+  )
+}
+
+// Whether any other session has a turn running.
+const othersWork = async ($: EngineInterface): Promise<boolean> => {
+  const mine = WORKING + (await $.session.id())
+  const now = await $.clock.now()
+  let isFound = false
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith(WORKING) || key === mine) continue
+    if (now - Number(await $.store.get(key)) < STALE_MS) isFound = true
+    else await $.store.delete(key)
+  }
+
+  return isFound
+}
+
+const LABEL_RULES = [
+  'You name a work session so a person hears which one is speaking.',
+  'Answer with two to four plain lower-case words for what the work is about, such as "invoice export" or "login page redesign".',
+  'No code, file names, punctuation or quotes. Output the words only.',
+].join(' ')
+
+// A few words that name this session aloud: made once from what was first
+// asked, else the folder the session runs in.
+const nameOf = async (
+  $: EngineInterface,
+  answer: string,
+  signal: AbortSignal,
+): Promise<string> => {
+  if (label) return label
+  try {
+    const reply = await $.model.complete(
+      {
+        model: 'haiku',
+        system: LABEL_RULES,
+        prompt: `What the person first asked:\n\n${firstPrompt.slice(0, 2000)}\n\nThe latest reply:\n\n${answer.slice(0, 2000)}`,
+        maxTokens: 20,
+        timeoutMs: 10000,
+      },
+      { signal },
+    )
+    const words = reply.isAnswered
+      ? toPlain(reply.text)
+          .replace(/[^\p{L}\p{N} ]/gu, '')
+          .trim()
+          .toLowerCase()
+      : ''
+    if (words && words.split(' ').length <= 5) {
+      label = words
+
+      return label
+    }
+  } catch {
+    // No name came back: the folder's name is used.
+  }
+
+  return (await $.session.cwd()).split(/[\\/]/).filter(Boolean).pop() ?? ''
+}
+
 const speak = async (
   $: EngineInterface,
   answer: string,
@@ -212,9 +342,27 @@ const speak = async (
 
   // What was to be said, kept so it can be shown when no voice can say it.
   let text = ''
+  let hasTurn = false
   try {
     text = isVerbatim ? answer : await summarize($, answer, mine.signal)
     if (!text || mine.signal.aborted) return
+
+    // Wait for any other session to finish speaking. The store failing is no
+    // reason to stay silent: the summary is then spoken at once.
+    let isShared = false
+    try {
+      isShared = await othersWork($)
+      isShared = (await takeTurn($, mine.signal)) || isShared
+      hasTurn = true
+    } catch {
+      if (mine.signal.aborted) return
+    }
+    // With several sessions speaking, say which one this is.
+    if (isShared && !isVerbatim) {
+      const name = await nameOf($, answer, mine.signal)
+      if (mine.signal.aborted) return
+      if (name) text = `From the ${name} session: ${text}`
+    }
 
     if ((await providerOf($)) === 'system') {
       await speakSystem($, text, mine.signal)
@@ -248,6 +396,9 @@ const speak = async (
         { timeoutMs: 15000 },
       )
     }
+  } finally {
+    // The next session in line may speak.
+    if (hasTurn) await endTurn($).catch(() => undefined)
   }
 }
 
@@ -257,6 +408,31 @@ const speakLine = (
   line: string,
   settings: Settings,
 ): Promise<void> => speak($, line, settings, true)
+
+// The last reply to speak when asked: the one this session saw finish, else
+// the newest reply in the conversation (after a restart or a reload).
+const lastReply = async ($: EngineInterface): Promise<string> => {
+  if (lastAnswer) return lastAnswer
+  const rows = await $.session.messages({ last: 30 })
+  if ('deny' in rows) return ''
+
+  return (
+    [...rows].reverse().find(row => row.role === 'assistant' && row.text.trim())
+      ?.text ?? ''
+  )
+}
+
+// Speaks the last reply's summary now, whether summaries are on or off.
+const speakLast = async (
+  $: EngineInterface,
+  settings: Settings,
+): Promise<{ text: string; isTextDisplayOnly: true }> => {
+  const answer = await lastReply($)
+  if (!answer.trim()) return shown('There is no reply to summarize yet.')
+  void speak($, answer, settings)
+
+  return shown('Speaking a summary of the last reply.')
+}
 
 const isOn = async ($: EngineInterface): Promise<boolean> =>
   (await $.store.get(ENABLED)) === true
@@ -274,19 +450,27 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: NAME,
       description:
-        'Speak a brief summary of each reply: on, off, test [phrase], key, voice <id> [phrase], provider <elevenlabs|system>, or nothing to toggle',
+        'Speak a brief summary of each reply: on, off, last, test [phrase], key, voice <id> [phrase], provider <elevenlabs|system>, or nothing to toggle',
       argumentHint:
-        '[on|off|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
+        '[on|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
+    })
+    await $.command.register({
+      name: SPEAK,
+      description: 'Speak a summary of the last reply, now',
     })
     if (await isOn($)) $.ui.status('voice summary on')
 
     return next(e)
   })
 
+  on('command.run', { command: SPEAK }, $ => speakLast($, settings))
+
   on('command.run', { command: NAME }, async ($, e) => {
     const [word = '', ...rest] = e.args.trim().split(/\s+/)
     const action = word.toLowerCase()
     const value = rest.join(' ')
+
+    if (action === 'last') return speakLast($, settings)
 
     if (action === 'voice') {
       const system = (await providerOf($)) === 'system'
@@ -457,6 +641,13 @@ export const register: Register = (on, options) => {
   // A new prompt cuts off the summary of the reply before it.
   on('prompt.submit', async ($, e, next) => {
     current?.abort()
+    if (!firstPrompt) firstPrompt = e.text
+    // Marked as working, so other sessions that speak say which they are.
+    try {
+      await $.store.set(WORKING + (await $.session.id()), await $.clock.now())
+    } catch {
+      // Unmarked, the others just do not name themselves.
+    }
 
     return next(e)
   })
@@ -486,8 +677,17 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
+    if (!e.agentId) {
+      // The main turn is over: this session is no longer working.
+      try {
+        await $.store.delete(WORKING + (await $.session.id()))
+      } catch {
+        // Left marked, it lapses by itself.
+      }
+    }
     // Only the main conversation's finished answers are spoken, not subagents'.
     if (e.agentId || e.reason !== 'answer' || !e.answer.trim()) return result
+    lastAnswer = e.answer
     if (!(await isOn($))) return result
 
     // Not awaited: the turn ends at once and the voice follows.

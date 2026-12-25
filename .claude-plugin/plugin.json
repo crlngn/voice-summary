@@ -1,6 +1,6 @@
 {
   "name": "voice-summary",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "license": "MIT",
   "author": { "name": "crlngn" },
   "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",

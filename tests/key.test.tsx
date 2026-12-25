@@ -274,3 +274,118 @@ test('a question asked in a dialog is spoken as it opens', async ($, on) => {
   // The call reaches the engine as it was asked.
   expect(JSON.stringify(passed)).toContain('Should I push it?')
 })
+
+// The summarizer and the session namer are both the model: told apart by
+// their instructions.
+const modelStandIn = (e: { system?: unknown }) => ({
+  value: {
+    isAnswered: true as const,
+    text: String(e.system).includes('name a work session')
+      ? 'Voice plugin.'
+      : 'I finished the work.',
+    usage: {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    },
+  },
+})
+
+test('a summary waits while another session is speaking', async ($, on) => {
+  const clock = mock.clock(on)
+  // Another session holds the turn to speak for five more seconds.
+  mock.store(on, {
+    enabled: true,
+    provider: 'system',
+    speaking: { owner: 'another-session', until: 5000 },
+  })
+  on('session.id', () => ({ value: 'this-session' }))
+  on('model.complete', (_, e) => modelStandIn(e))
+  const spoken: string[] = []
+  on('audio.speak', (_, e) => {
+    spoken.push(e.text)
+
+    return { value: { via: 'system' as const } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  await $.turn.complete({
+    durationMs: 1,
+    isAborted: false,
+    reason: 'answer',
+    turnId: 'a',
+    answer: 'Done, the tests pass.',
+  })
+  await clock.advance(4000)
+  await settle()
+  expect(spoken).toEqual([])
+
+  await clock.advance(2000)
+  await settle()
+  // It waited for another session, so it says which session this is.
+  expect(spoken).toEqual(['From the voice plugin session: Done, the tests pass.'])
+})
+
+test('a session says which it is only while another one is working', async ($, on) => {
+  const clock = mock.clock(on)
+  // Another session started a turn at the clock's start and never ended it.
+  mock.store(on, {
+    enabled: true,
+    provider: 'system',
+    'working:another-session': 0,
+  })
+  on('session.id', () => ({ value: 'this-session' }))
+  on('model.complete', (_, e) => modelStandIn(e))
+  const spoken: string[] = []
+  on('audio.speak', (_, e) => {
+    spoken.push(e.text)
+
+    return { value: { via: 'system' as const } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const turn = { durationMs: 1, isAborted: false, reason: 'answer' } as const
+
+  await $.turn.complete({ ...turn, turnId: 'a', answer: 'Done, the tests pass.' })
+  await clock.settle()
+  await settle()
+  expect(spoken).toEqual(['From the voice plugin session: Done, the tests pass.'])
+
+  // An hour on, the other session is taken to have gone: no name is said.
+  await clock.advance(60 * 60 * 1000)
+  await $.turn.complete({ ...turn, turnId: 'b', answer: 'All good here.' })
+  await clock.settle()
+  await settle()
+  expect(spoken[1]).toBe('All good here.')
+})
+
+test('/speak summarizes the last reply while summaries are off', async ($, on) => {
+  mock.store(on, { provider: 'system' })
+  const spoken: string[] = []
+  on('audio.speak', (_, e) => {
+    spoken.push(e.text)
+
+    return { value: { via: 'system' as const } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  await $.turn.complete({
+    durationMs: 1,
+    isAborted: false,
+    reason: 'answer',
+    turnId: 'a',
+    answer: 'Done, the tests pass.',
+  })
+  await settle()
+  // Off: the turn's end speaks nothing by itself.
+  expect(spoken).toEqual([])
+
+  await $.command.run({
+    command: 'speak',
+    args: '',
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 80 },
+  })
+  await settle()
+  expect(spoken).toEqual(['Done, the tests pass.'])
+})
