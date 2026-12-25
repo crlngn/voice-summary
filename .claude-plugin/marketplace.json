@@ -1,5 +1,6 @@
 {
   "name": "voice-summary",
+  "description": "The voice-summary mod: spoken summaries of Claude Code replies.",
   "owner": { "name": "crlngn" },
   "plugins": [{ "name": "voice-summary", "source": "./" }]
 }
