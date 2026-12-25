@@ -461,6 +461,29 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // A question put to the person mid-turn is no finished answer, so the turn's
+  // end does not speak it: it is spoken as its dialog opens. The call itself
+  // is passed on untouched.
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    if (e.agentId || !(await isOn($))) return next(e)
+
+    const asked = e.questions
+      .map(one => one.question.trim())
+      .filter(Boolean)
+      .join(' ')
+    let mine: AbortController | undefined
+    if (asked) {
+      void speak($, asked, settings)
+      mine = current
+    }
+    try {
+      return await next(e)
+    } finally {
+      // Answered or dismissed: the question need not be finished.
+      mine?.abort()
+    }
+  })
+
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     // Only the main conversation's finished answers are spoken, not subagents'.

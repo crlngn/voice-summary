@@ -236,3 +236,41 @@ test('with no voice at all the summary is shown as text', async ($, on) => {
   expect(toasts.at(-1)).toContain('Done, the tests pass.')
   expect(toasts.at(-1)).toContain('no synthesizer')
 })
+
+test('a question asked in a dialog is spoken as it opens', async ($, on) => {
+  mock.store(on, { enabled: true, provider: 'system' })
+  const spoken: string[] = []
+  on('audio.speak', (_, e) => {
+    spoken.push(e.text)
+
+    return { value: { via: 'system' as const } }
+  })
+  let passed: unknown
+  // The dialog stays open a while before the person answers.
+  on('tool.call', async (_, e) => {
+    passed = e
+    await settle()
+
+    return { result: {} }
+  })
+
+  await $.tool.call({
+    tool: 'AskUserQuestion',
+    questions: [
+      {
+        question: 'Should I push it?',
+        header: 'Push',
+        options: [
+          { label: 'Yes', description: 'Push now' },
+          { label: 'No', description: 'Wait' },
+        ],
+        multiSelect: false,
+      },
+    ],
+  })
+  await settle()
+
+  expect(spoken).toEqual(['Should I push it?'])
+  // The call reaches the engine as it was asked.
+  expect(JSON.stringify(passed)).toContain('Should I push it?')
+})

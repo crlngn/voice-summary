@@ -52,7 +52,7 @@ played.
   key. With the system voice chosen, nothing is sent to ElevenLabs.
 
 **What it reads.** The finished reply of each turn in the main conversation,
-and its own settings. It reads no files and no environment variables.
+the text of a question Claude asks you in a dialog, and its own settings. It reads no files and no environment variables.
 
 **What it writes.** No files. Its own store holds whether it is on, the
 provider, the voice, and the key pasted into its dialog.
@@ -65,6 +65,9 @@ system's own audio player and synthesizer. It adds one slash command,
 
 - When a turn completes, it reads the reply, after the turn has ended, and
   speaks its summary. It does not change the reply or the turn.
+- When Claude asks you a question in a dialog (the `AskUserQuestion` tool
+  call), it reads the question's text and speaks it. It does not change the
+  call, its options or your answer, and it looks at no other tool call.
 - When a prompt is submitted, it stops a summary that is still being spoken.
   It does not read or change the prompt.
 - When `/voice-summary` runs, it changes the settings above.
