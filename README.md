@@ -36,6 +36,25 @@ speech model are options too.
 With no key, or when ElevenLabs cannot speak, the summary is read with the
 system voice instead.
 
+## What it runs, sends and stores
+
+- **To a Claude model:** when a turn ends, the text of the reply (its first
+  12,000 characters) is sent through your Claude Code session to a small
+  Claude model, which writes the spoken summary. A short reply with no code in
+  it is spoken as it is and is not sent.
+- **To ElevenLabs:** the summary text, your voice ID, the model name and your
+  API key are sent to `api.elevenlabs.io` over HTTPS, and the audio that comes
+  back is played. This is the only outside host the mod contacts. With the
+  system voice chosen, nothing is sent to ElevenLabs.
+- **Your API key:** read from the mod's options, from the `.env.local` file
+  the mod's dialog writes in its data folder, or from the
+  `ELEVENLABS_API_KEY` environment variable. It is sent only to ElevenLabs. It
+  is not logged, shown in a toast or added to the conversation.
+- **On your computer:** the mod keeps whether it is on, the provider and the
+  voice in its own store, and writes the `.env.local` file above. It reads and
+  writes no other files and runs no other programs. Speech is played by the
+  system's own audio player and synthesizer.
+
 ## Install
 
 At the prompt of a terminal session:
