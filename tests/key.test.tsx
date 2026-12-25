@@ -192,3 +192,53 @@ test('a model ElevenLabs refuses is spoken with flash', async ($, on) => {
   expect(toasts.join('\n')).toContain('eleven_v4_turbo was refused (400)')
   await ui.unmount()
 })
+
+// The voice follows the turn unawaited: let that work finish.
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 50; i++) await Promise.resolve()
+}
+
+test('a short reply holding code is summarized, not read out', async ($, on) => {
+  mock.store(on, { enabled: true, provider: 'system' })
+  const asked: string[] = []
+  on('model.complete', (_, e) => {
+    asked.push(String(e.prompt))
+
+    return {
+      value: {
+        isAnswered: true as const,
+        text: 'I set the voice you picked.',
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+      },
+    }
+  })
+  const spoken: string[] = []
+  on('audio.speak', (_, e) => {
+    spoken.push(e.text)
+
+    return { value: { via: 'system' as const } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const turn = { durationMs: 1, isAborted: false, reason: 'answer' } as const
+
+  await $.turn.complete({
+    ...turn,
+    turnId: 'a',
+    answer: 'Set the voice to `54Cze5LrTSyLgbO6Fhlc`.',
+  })
+  await settle()
+  await $.turn.complete({
+    ...turn,
+    turnId: 'b',
+    answer: 'Done, the tests pass.',
+  })
+  await settle()
+
+  expect(asked.length).toBe(1)
+  expect(spoken).toEqual(['I set the voice you picked.', 'Done, the tests pass.'])
+})

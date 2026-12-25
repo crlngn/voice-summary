@@ -16,16 +16,19 @@ const SAFE_MODEL = 'eleven_flash_v2_5'
 type Provider = 'elevenlabs' | 'system'
 type Settings = { key: string; voiceId: string; model: string }
 
-// A reply this short is spoken as it is, with no model call.
+// A reply this short, holding no code, is spoken as it is, with no model call.
 const SPEAK_AS_IS = 220
 // What the summarizer reads of a very long reply.
 const READ_LIMIT = 12000
 
 const RULES = [
-  'You turn an assistant reply into a spoken summary for the person who asked.',
+  'You turn an assistant reply into a spoken summary for the person who asked. It is read aloud by a voice, so write for the ear.',
   'Write one or two short sentences, at most 40 words, in plain conversational English.',
   'Lead with the outcome: what was done or found, and anything the person must do next.',
-  'No markdown, lists, code, file paths, URLs or symbols: it will be read aloud.',
+  'Never read out code or anything written for a machine: no commands, slash commands, file names, paths, URLs, IDs, hashes, version numbers, model or variable names, key names or flags.',
+  'Describe such a thing by what it is instead: "the command I gave you", "the voice you picked", "the settings file", "the latest commit", "the repository".',
+  'Say that a command, link or code is in the reply to read, when the person needs it, without saying what it is.',
+  'No markdown, lists, symbols, abbreviations or quoted strings. Write numbers as a person would say them.',
   'Say "I" for the assistant. Output the summary only.',
 ].join(' ')
 
@@ -130,13 +133,27 @@ const toPlain = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
+// Whether a reply holds what a voice should not read as written: code, a
+// command, a path, a link, or an ID-like run of letters and digits.
+const hasCode = (text: string): boolean =>
+  /`|https?:\/\/|(^|\s)[~.]?\/[\w.-]+|\w\/\w|\w\.\w{2,4}\b|[_=<>{}\[\]#@$\\]|\b(?=\w*\d)(?=\w*[A-Za-z])\w{6,}\b/.test(
+    text,
+  )
+
+// Without the model: the reply's opening sentence, with its code taken out.
+const opening = (answer: string): string =>
+  toPlain(answer.replace(/`[^`]*`/g, ' '))
+    .split(/(?<=[.!?:])\s/)[0]
+    ?.slice(0, SPEAK_AS_IS) ?? ''
+
 const summarize = async (
   $: EngineInterface,
   answer: string,
   signal: AbortSignal,
 ): Promise<string> => {
   const plain = toPlain(answer)
-  if (plain.length <= SPEAK_AS_IS) return plain
+  // Short and already speech: spoken as it is, with no model call.
+  if (plain.length <= SPEAK_AS_IS && !hasCode(answer)) return plain
 
   const reply = await $.model.complete(
     {
@@ -151,7 +168,7 @@ const summarize = async (
   if (reply.isAnswered && reply.text.trim()) return toPlain(reply.text)
 
   // No summary came back: fall back to the reply's opening sentence.
-  return plain.split(/(?<=[.!?])\s/)[0]?.slice(0, SPEAK_AS_IS) ?? ''
+  return opening(answer)
 }
 
 const providerOf = async ($: EngineInterface): Promise<Provider> =>
