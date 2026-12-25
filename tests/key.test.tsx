@@ -107,3 +107,46 @@ test('an empty submit saves nothing', async ($, on) => {
   expect(writes).toBe(0)
   await ui.unmount()
 })
+
+test('a voice ID typed beside the key is stored with it', async ($, on) => {
+  const store = mock.store(on)
+  const files = new Map<string, string>()
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', (_, e) => {
+    const text = files.get(e.path)
+    if (text === undefined) throw new Error('ENOENT')
+
+    return { value: text }
+  })
+  on('fs.write', (_, e) => {
+    files.set(e.path, e.text)
+
+    return { value: undefined }
+  })
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  const urls: string[] = []
+  on('http.fetch', (_, e) => {
+    urls.push(e.url)
+
+    return {
+      value: {
+        status: 200,
+        ok: true,
+        headers: {},
+        text: JSON.stringify({ audio_base64: 'AAAA' }),
+      },
+    }
+  })
+  on('audio.play', () => ({ value: undefined }))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'voice', text: 'Voice123', kind: 'change' })
+  await ui.input({ key: 'key', text: TYPED, kind: 'change' })
+  await ui.press({ key: 'save' })
+
+  expect(files.get('/data/.env.local')).toBe(`ELEVENLABS_API_KEY=${TYPED}\n`)
+  expect(urls.at(-1)).toContain('/text-to-speech/Voice123/')
+  expect(JSON.stringify(store)).not.toContain(TYPED)
+  await ui.unmount()
+})

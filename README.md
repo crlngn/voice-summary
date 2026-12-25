@@ -25,6 +25,10 @@ first time it would speak, and when summaries are turned on;
 to `.env.local` in the mod's data folder on your computer (a toast names the
 path). It is not sent as a prompt and does not enter the conversation.
 
+The dialog also has an optional voice ID field: paste an ID from your
+ElevenLabs voice library to use that voice. `/voice-summary voice <id>` changes
+it later and speaks a sample.
+
 The key is looked for in this order: the mod's options, that `.env.local`,
 then the `ELEVENLABS_API_KEY` environment variable. The voice ID and the
 speech model are options too.

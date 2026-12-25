@@ -32,6 +32,9 @@ let current: AbortController | undefined
 // Whether the key dialog has opened by itself in this session: it asks once,
 // and /voice-summary key opens it again.
 let hasAsked = false
+// What the dialog's fields hold as the person types, read when they save.
+let typedKey = ''
+let typedVoice = ''
 
 class MissingKey extends Error {
   constructor() {
@@ -101,13 +104,15 @@ const findKey = async (
   ''
 
 const openKeyDialog = async ($: EngineInterface): Promise<boolean> => {
+  typedKey = ''
+  typedVoice = ''
   const opened = await $.ui.open({
     id: KEY_PANE,
     title: 'ElevenLabs API key',
     focus: true,
     closeOnEscape: true,
     holdToasts: true,
-    rows: 7,
+    rows: 10,
   })
 
   return opened.isPlaced
@@ -276,6 +281,8 @@ export const register: Register = (on, options) => {
       const system = (await providerOf($)) === 'system'
       await $.store.set(system ? SYSTEM_VOICE : VOICE, value)
       const which = system ? 'system' : 'ElevenLabs'
+      // A sample, so the voice is heard as it is chosen.
+      void speak($, 'This is how your summaries will sound.', settings)
 
       return shown(
         value
@@ -343,19 +350,41 @@ export const register: Register = (on, options) => {
   // The key dialog. What is typed goes from the field to the key file: it is
   // not sent as a prompt, shown back, logged or put in the conversation.
   on('ui.render', { component: 'Pane', requestId: KEY_PANE }, async ($, e) => {
-    const { Box, Text, Input } = $.ui.resolve(e)
+    const { Box, Text, Input, Button } = $.ui.resolve(e)
 
-    const save = async (typed: string): Promise<void> => {
-      const key = toKey(typed)
-      if (!key) return
+    // Saves what the fields hold: a key, a voice ID, or both. With a key
+    // already saved, a voice ID alone is enough.
+    const save = async (): Promise<void> => {
+      const key = toKey(typedKey)
+      const voice = typedVoice.trim()
+      if (!key && !voice) return
+      if (voice && !/^[A-Za-z0-9]+$/.test(voice)) {
+        $.ui.toast('Voice summary: a voice ID is letters and digits only.', {
+          timeoutMs: 10000,
+        })
+
+        return
+      }
+      if (!key && !(await findKey($, settings))) {
+        $.ui.toast('Voice summary: paste the API key too.', {
+          timeoutMs: 10000,
+        })
+
+        return
+      }
       try {
-        const path = await saveKey($, key)
+        const saved: string[] = []
+        if (key) saved.push(`key saved to ${await saveKey($, key)}`)
+        if (voice) {
+          await $.store.set(VOICE, voice)
+          saved.push(`voice set to ${voice}`)
+        }
         await $.ui.close({ id: KEY_PANE })
-        $.ui.toast(`ElevenLabs key saved to ${path}`, { timeoutMs: 10000 })
+        $.ui.toast(`ElevenLabs ${saved.join(', ')}`, { timeoutMs: 10000 })
         void speak($, 'Voice summary is working.', settings)
       } catch (error) {
         const cause = error instanceof Error ? error.message : String(error)
-        $.ui.toast(`Voice summary: the key was not saved: ${cause}`, {
+        $.ui.toast(`Voice summary: not saved: ${cause}`, {
           timeoutMs: 10000,
         })
       }
@@ -373,12 +402,35 @@ export const register: Register = (on, options) => {
           placeholder="sk_..."
           submitLabel="save"
           autoFocus
-          onSubmit={typed => void save(typed)}
+          onInput={typed => {
+            typedKey = typed
+          }}
+          onSubmit={typed => {
+            typedKey = typed
+            void save()
+          }}
         />
+        <Input
+          key="voice"
+          label="Voice ID (optional)"
+          placeholder="from your ElevenLabs voice library"
+          submitLabel="save"
+          onInput={typed => {
+            typedVoice = typed
+          }}
+          onSubmit={typed => {
+            typedVoice = typed
+            void save()
+          }}
+        />
+        <Box flexDirection="row" justifyContent="flex-end">
+          <Button key="save" label="Save" onPress={() => void save()} />
+        </Box>
         <Text dimColor>
-          Saved on this computer in {KEY_FILE}, in the mod's data folder. It
-          stays out of the conversation. Escape closes this and keeps the
-          system voice.
+          The key is saved on this computer in {KEY_FILE}, in the mod's data
+          folder, and stays out of the conversation. Fill the voice ID before
+          saving if you want one. Escape closes this and keeps the system
+          voice.
         </Text>
       </Box>
     )
