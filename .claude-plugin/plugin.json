@@ -1,6 +1,6 @@
 {
   "name": "voice-summary",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Speaks a brief summary of each reply aloud with an ElevenLabs voice when turned on with /voice-summary",
   "userConfig": {
     "elevenlabs_api_key": {
@@ -14,14 +14,14 @@
       "type": "string",
       "title": "ElevenLabs voice ID",
       "description": "The ID of the voice to speak with, from your ElevenLabs voice library. /voice-summary voice <id> overrides it.",
-      "default": "21m00Tcm4TlvDq8ikWAM"
+      "default": "uYXf8XasLslADfZ2MB4u"
     },
     "elevenlabs_model": {
       "type": "string",
       "title": "ElevenLabs model",
-      "description": "The speech model: flash is fastest and cheapest, multilingual is the most expressive.",
-      "default": "eleven_flash_v2_5",
-      "options": ["eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2"]
+      "description": "The speech model: v4 turbo is expressive and fast, v4 is the most expressive, flash is the cheapest. A model ElevenLabs refuses falls back to flash.",
+      "default": "eleven_v4_turbo",
+      "options": ["eleven_v4_turbo", "eleven_v4", "eleven_flash_v2_5", "eleven_multilingual_v2"]
     }
   }
 }

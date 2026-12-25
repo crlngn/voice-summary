@@ -10,6 +10,8 @@ const SYSTEM_VOICE = 'voice'
 const KEY_PANE = 'voice-summary-key'
 const KEY_NAME = 'ELEVENLABS_API_KEY'
 const KEY_FILE = '.env.local'
+// The model tried again with when ElevenLabs refuses the chosen one.
+const SAFE_MODEL = 'eleven_flash_v2_5'
 
 type Provider = 'elevenlabs' | 'system'
 type Settings = { key: string; voiceId: string; model: string }
@@ -169,21 +171,38 @@ const speakElevenLabs = async (
   const voiceId =
     typeof stored === 'string' && stored ? stored : settings.voiceId
 
-  const response = await $.http.fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps`,
-    {
-      method: 'POST',
-      headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-      body: JSON.stringify({ text, model_id: settings.model }),
-      timeoutMs: 30000,
-    },
-  )
-  if (!response.ok) {
-    // The body names the cause (a bad key, an unknown voice, no credits left).
-    throw new Error(
-      `ElevenLabs answered ${response.status}: ${response.text.slice(0, 160)}`,
+  const ask = (model: string) =>
+    $.http.fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps`,
+      {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({ text, model_id: model }),
+        timeoutMs: 30000,
+      },
+    )
+  // The body names the cause (a bad key, an unknown voice, no credits left).
+  const refusal = (answer: { status: number; text: string }) =>
+    new Error(`ElevenLabs answered ${answer.status}: ${answer.text.slice(0, 160)}`)
+
+  let response = await ask(settings.model)
+  // A request the chosen model refuses (not the key: 401) is tried once more
+  // with the model every account and this endpoint take.
+  if (
+    !response.ok &&
+    response.status !== 401 &&
+    response.status < 500 &&
+    settings.model !== SAFE_MODEL
+  ) {
+    const first = response
+    response = await ask(SAFE_MODEL)
+    if (!response.ok) throw refusal(first)
+    $.ui.toast(
+      `Voice summary: ${settings.model} was refused (${first.status}), spoken with ${SAFE_MODEL}.`,
+      { timeoutMs: 10000 },
     )
   }
+  if (!response.ok) throw refusal(response)
   const audio: unknown = JSON.parse(response.text)?.audio_base64
   if (typeof audio !== 'string' || !audio) {
     throw new Error('ElevenLabs answered with no audio')
@@ -255,8 +274,8 @@ const shown = (text: string) => ({ text, isTextDisplayOnly: true as const })
 export const register: Register = (on, options) => {
   const settings: Settings = {
     key: String(options.elevenlabs_api_key ?? ''),
-    voiceId: String(options.elevenlabs_voice_id ?? '21m00Tcm4TlvDq8ikWAM'),
-    model: String(options.elevenlabs_model ?? 'eleven_flash_v2_5'),
+    voiceId: String(options.elevenlabs_voice_id ?? 'uYXf8XasLslADfZ2MB4u'),
+    model: String(options.elevenlabs_model ?? 'eleven_v4_turbo'),
   }
 
   on('session.start', async ($, e, next) => {

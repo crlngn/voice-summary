@@ -150,3 +150,45 @@ test('a voice ID typed beside the key is stored with it', async ($, on) => {
   expect(JSON.stringify(store)).not.toContain(TYPED)
   await ui.unmount()
 })
+
+test('a model ElevenLabs refuses is spoken with flash', async ($, on) => {
+  mock.store(on)
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', () => ({ value: `ELEVENLABS_API_KEY=${TYPED}\n` }))
+  on('ui.close', () => ({ value: undefined }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  const models: string[] = []
+  on('http.fetch', (_, e) => {
+    const model = String(JSON.parse(String(e.init?.body)).model_id)
+    models.push(model)
+    const ok = model === 'eleven_flash_v2_5'
+
+    return {
+      value: {
+        status: ok ? 200 : 400,
+        ok,
+        headers: {},
+        text: ok ? JSON.stringify({ audio_base64: 'AAAA' }) : 'no such model',
+      },
+    }
+  })
+  let played = 0
+  on('audio.play', () => {
+    played++
+
+    return { value: undefined }
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'voice', text: 'Voice123' })
+
+  expect(models).toEqual(['eleven_v4_turbo', 'eleven_flash_v2_5'])
+  expect(played).toBe(1)
+  expect(toasts.join('\n')).toContain('eleven_v4_turbo was refused (400)')
+  await ui.unmount()
+})
