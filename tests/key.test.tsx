@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'voice-summary',
@@ -388,4 +389,54 @@ test('/speak summarizes the last reply while summaries are off', async ($, on) =
   })
   await settle()
   expect(spoken).toEqual(['Done, the tests pass.'])
+})
+
+// Summaries set to ask first, and a dialog that answers with `choice`.
+const askFirst = async (
+  $: Parameters<TestBody>[0],
+  on: Parameters<TestBody>[1],
+  choice: string,
+) => {
+  mock.store(on, { enabled: true, mode: 'ask', provider: 'system' })
+  const spoken: string[] = []
+  const asked: string[] = []
+  on('audio.speak', (_, e) => {
+    spoken.push(e.text)
+
+    return { value: { via: 'system' as const } }
+  })
+  on('tool.call', (_, e) => {
+    const question =
+      e.tool === 'AskUserQuestion' ? (e.questions[0]?.question ?? '') : ''
+    asked.push(question)
+
+    return { result: { answers: { [question]: choice } } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  await $.turn.complete({
+    durationMs: 1,
+    isAborted: false,
+    reason: 'answer',
+    turnId: 'a',
+    answer: 'Done, the tests pass.',
+  })
+  await settle()
+
+  return { spoken, asked }
+}
+
+test('asking first, a yes in the dialog speaks the summary', async ($, on) => {
+  const { spoken, asked } = await askFirst($, on, 'Read it')
+
+  expect(asked).toEqual(['Read a summary of this reply out loud?'])
+  // The mod's own question is not read aloud, only the summary.
+  expect(spoken).toEqual(['Done, the tests pass.'])
+})
+
+test('asking first, a skip in the dialog speaks nothing', async ($, on) => {
+  const { spoken, asked } = await askFirst($, on, 'Skip')
+
+  expect(asked.length).toBe(1)
+  expect(spoken).toEqual([])
 })

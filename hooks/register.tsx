@@ -5,6 +5,10 @@ const NAME = 'voice-summary'
 const SPEAK = 'speak'
 // Kept in the mod's store, so the choices hold across sessions.
 const ENABLED = 'enabled'
+// `ask`: each reply's summary is offered in a dialog and spoken on a yes.
+// Anything else: spoken by itself.
+const MODE = 'mode'
+const READ_IT = 'Read it'
 const PROVIDER = 'provider'
 const VOICE = 'elevenlabs-voice'
 const SYSTEM_VOICE = 'voice'
@@ -48,6 +52,9 @@ let firstPrompt = ''
 let label = ''
 // The main conversation's last finished reply, for /speak.
 let lastAnswer = ''
+// True while the mod's own "read it?" dialog is open, so the hook that reads
+// Claude's questions aloud leaves it alone.
+let isOffering = false
 
 class MissingKey extends Error {
   constructor() {
@@ -434,6 +441,31 @@ const speakLast = async (
   return shown('Speaking a summary of the last reply.')
 }
 
+const isAskMode = async ($: EngineInterface): Promise<boolean> =>
+  (await $.store.get(MODE)) === 'ask'
+
+// Asks whether to read the reply's summary, and speaks it on a yes. A dialog
+// that is dismissed, or that no one can be shown, speaks nothing.
+const offer = async (
+  $: EngineInterface,
+  answer: string,
+  settings: Settings,
+): Promise<void> => {
+  let choice = ''
+  isOffering = true
+  try {
+    choice = await $.ui.ask('Read a summary of this reply out loud?', {
+      options: [READ_IT, 'Skip'],
+      header: 'Voice',
+    })
+  } catch {
+    return
+  } finally {
+    isOffering = false
+  }
+  if (choice === READ_IT) await speak($, answer, settings)
+}
+
 const isOn = async ($: EngineInterface): Promise<boolean> =>
   (await $.store.get(ENABLED)) === true
 
@@ -450,15 +482,19 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: NAME,
       description:
-        'Speak a brief summary of each reply: on, off, last, test [phrase], key, voice <id> [phrase], provider <elevenlabs|system>, or nothing to toggle',
+        'Speak a brief summary of each reply: on, ask, off, last, test [phrase], key, voice <id> [phrase], provider <elevenlabs|system>, or nothing to toggle',
       argumentHint:
-        '[on|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
+        '[on|ask|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
     })
     await $.command.register({
       name: SPEAK,
       description: 'Speak a summary of the last reply, now',
     })
-    if (await isOn($)) $.ui.status('voice summary on')
+    if (await isOn($)) {
+      $.ui.status(
+        (await isAskMode($)) ? 'voice summary asks first' : 'voice summary on',
+      )
+    }
 
     return next(e)
   })
@@ -519,15 +555,22 @@ export const register: Register = (on, options) => {
       return shown(`Speaking a test line with ${await providerOf($)}.`)
     }
 
-    if (action !== '' && action !== 'on' && action !== 'off') {
+    if (!['', 'on', 'ask', 'off'].includes(action)) {
       return shown(
-        `Usage: /${NAME} [on|off|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]`,
+        `Usage: /${NAME} [on|ask|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]`,
       )
     }
 
-    const turnOn = action === '' ? !(await isOn($)) : action === 'on'
+    const turnOn =
+      action === '' ? !(await isOn($)) : action === 'on' || action === 'ask'
     await $.store.set(ENABLED, turnOn)
-    $.ui.status(turnOn ? 'voice summary on' : undefined)
+    // `on` and `ask` choose how; a bare toggle keeps the way last chosen.
+    if (action === 'on') await $.store.set(MODE, 'auto')
+    if (action === 'ask') await $.store.set(MODE, 'ask')
+    const asks = turnOn && (await isAskMode($))
+    $.ui.status(
+      turnOn ? (asks ? 'voice summary asks first' : 'voice summary on') : undefined,
+    )
     if (!turnOn) current?.abort()
     // Turned on for ElevenLabs with no key anywhere: ask for it now.
     if (
@@ -540,9 +583,11 @@ export const register: Register = (on, options) => {
     }
 
     return shown(
-      turnOn
-        ? 'Voice summaries are on: each reply will be summarized aloud.'
-        : 'Voice summaries are off.',
+      asks
+        ? 'Voice summaries ask first: after each reply, a dialog offers to read its summary.'
+        : turnOn
+          ? 'Voice summaries are on: each reply will be summarized aloud.'
+          : 'Voice summaries are off.',
     )
   })
 
@@ -656,7 +701,9 @@ export const register: Register = (on, options) => {
   // end does not speak it: it is spoken as its dialog opens. The call itself
   // is passed on untouched.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
-    if (e.agentId || !(await isOn($))) return next(e)
+    // Not the mod's own dialog, and nothing by itself when it asks first.
+    if (e.agentId || isOffering || !(await isOn($))) return next(e)
+    if (await isAskMode($)) return next(e)
 
     const asked = e.questions
       .map(one => one.question.trim())
@@ -690,8 +737,9 @@ export const register: Register = (on, options) => {
     lastAnswer = e.answer
     if (!(await isOn($))) return result
 
-    // Not awaited: the turn ends at once and the voice follows.
-    void speak($, e.answer, settings)
+    // Not awaited: the turn ends at once and the voice, or the offer, follows.
+    if (await isAskMode($)) void offer($, e.answer, settings)
+    else void speak($, e.answer, settings)
 
     return result
   })

@@ -10,6 +10,7 @@ ElevenLabs voice, or with the system voice (`say` on macOS).
 | --- | --- |
 | `/voice-summary` | Toggles spoken summaries on or off |
 | `/voice-summary on` / `off` | Turns them on or off |
+| `/voice-summary ask` | Turns them on, asking first: after each reply a dialog offers to read its summary |
 | `/speak` or `/voice-summary last` | Speaks a summary of the last reply now, even with summaries off |
 | `/voice-summary test [phrase]` | Speaks a test line, or the phrase you give |
 | `/voice-summary key` | Opens the dialog that saves the ElevenLabs API key |
@@ -19,7 +20,12 @@ ElevenLabs voice, or with the system voice (`say` on macOS).
 Sending a new prompt cuts off a summary that is still being spoken.
 
 To hear summaries only when you ask, leave them off and type `/speak` after a
-reply you want read.
+reply you want read. Or use `/voice-summary ask`: when a reply finishes, a
+dialog asks "Read a summary of this reply out loud?", and nothing is spoken
+unless you choose "Read it". This helps with several sessions open, since
+each one waits for your answer in its own window. While asking first, the mod
+does not read Claude's own question dialogs aloud. `/voice-summary on` goes
+back to speaking by itself.
 
 ## Several sessions at once
 
@@ -75,8 +81,8 @@ the text of a question Claude asks you in a dialog, the first prompt you send
 in a session, the session's ID and folder name, and its own settings. It reads
 no files and no environment variables.
 
-**What it writes.** No files. Its own store holds whether it is on, the
-provider, the voice, and the key pasted into its dialog. For taking turns it
+**What it writes.** No files. Its own store holds whether it is on, whether
+it asks first, the provider, the voice, and the key pasted into its dialog. For taking turns it
 also holds the ID of the session that spoke last, with the time, and the ID of
 each session whose turn is running, with the time it started.
 
@@ -87,7 +93,8 @@ system's own audio player and synthesizer. It adds two slash commands,
 **What its hooks do.**
 
 - When a turn completes, it reads the reply, after the turn has ended, and
-  speaks its summary. It does not change the reply or the turn.
+  speaks its summary, or, asking first, opens a dialog that offers to. It
+  does not change the reply or the turn.
 - When Claude asks you a question in a dialog (the `AskUserQuestion` tool
   call), it reads the question's text and speaks it. It does not change the
   call, its options or your answer, and it looks at no other tool call.
