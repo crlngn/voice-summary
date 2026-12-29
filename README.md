@@ -10,7 +10,8 @@ ElevenLabs voice, or with the system voice (`say` on macOS).
 | --- | --- |
 | `/voice-summary` | Toggles spoken summaries on or off |
 | `/voice-summary on` / `off` | Turns them on or off |
-| `/voice-summary ask` | Turns them on, asking first: after each reply a dialog offers to read its summary |
+| `/voice-summary ask` | Turns them on, asking first: after each reply a dialog offers to read its summary. This is how they start |
+| `/voice-summary auto` | Turns them on, speaking each summary without asking |
 | `/speak` or `/voice-summary last` | Speaks a summary of the last reply now, even with summaries off |
 | `/voice-summary test [phrase]` | Speaks a test line, or the phrase you give |
 | `/voice-summary key` | Opens the dialog that saves the ElevenLabs API key |
@@ -19,13 +20,14 @@ ElevenLabs voice, or with the system voice (`say` on macOS).
 
 Sending a new prompt cuts off a summary that is still being spoken.
 
-To hear summaries only when you ask, leave them off and type `/speak` after a
-reply you want read. Or use `/voice-summary ask`: when a reply finishes, a
+Summaries ask first unless you choose otherwise: when a reply finishes, a
 dialog asks "Read a summary of this reply out loud?", and nothing is spoken
 unless you choose "Read it". This helps with several sessions open, since
 each one waits for your answer in its own window. While asking first, the mod
-does not read Claude's own question dialogs aloud. `/voice-summary on` goes
-back to speaking by itself.
+does not read Claude's own question dialogs aloud. `/voice-summary auto`
+speaks every summary without asking, and `/voice-summary ask` goes back. To
+skip the dialog too, leave summaries off and type `/speak` after a reply you
+want read.
 
 ## Several sessions at once
 

@@ -170,7 +170,7 @@ const settle = async (): Promise<void> => {
 }
 
 test('a short reply holding code is summarized, not read out', async ($, on) => {
-  mock.store(on, { enabled: true, provider: 'system' })
+  mock.store(on, { enabled: true, mode: 'auto', provider: 'system' })
   const asked: string[] = []
   on('model.complete', (_, e) => {
     asked.push(String(e.prompt))
@@ -215,7 +215,7 @@ test('a short reply holding code is summarized, not read out', async ($, on) => 
 })
 
 test('with no voice at all the summary is shown as text', async ($, on) => {
-  mock.store(on, { enabled: true, provider: 'system' })
+  mock.store(on, { enabled: true, mode: 'auto', provider: 'system' })
   on('audio.speak', () => ({ deny: 'no synthesizer' }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
@@ -239,7 +239,7 @@ test('with no voice at all the summary is shown as text', async ($, on) => {
 })
 
 test('a question asked in a dialog is spoken as it opens', async ($, on) => {
-  mock.store(on, { enabled: true, provider: 'system' })
+  mock.store(on, { enabled: true, mode: 'auto', provider: 'system' })
   const spoken: string[] = []
   on('audio.speak', (_, e) => {
     spoken.push(e.text)
@@ -298,6 +298,7 @@ test('a summary waits while another session is speaking', async ($, on) => {
   // Another session holds the turn to speak for five more seconds.
   mock.store(on, {
     enabled: true,
+    mode: 'auto',
     provider: 'system',
     speaking: { owner: 'another-session', until: 5000 },
   })
@@ -333,6 +334,7 @@ test('a session says which it is only while another one is working', async ($, o
   // Another session started a turn at the clock's start and never ended it.
   mock.store(on, {
     enabled: true,
+    mode: 'auto',
     provider: 'system',
     'working:another-session': 0,
   })
@@ -397,7 +399,7 @@ const askFirst = async (
   on: Parameters<TestBody>[1],
   choice: string,
 ) => {
-  mock.store(on, { enabled: true, mode: 'ask', provider: 'system' })
+  mock.store(on, { enabled: true, provider: 'system' })
   const spoken: string[] = []
   const asked: string[] = []
   on('audio.speak', (_, e) => {

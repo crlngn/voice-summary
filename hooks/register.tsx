@@ -442,7 +442,7 @@ const speakLast = async (
 }
 
 const isAskMode = async ($: EngineInterface): Promise<boolean> =>
-  (await $.store.get(MODE)) === 'ask'
+  (await $.store.get(MODE)) !== 'auto'
 
 // Asks whether to read the reply's summary, and speaks it on a yes. A dialog
 // that is dismissed, or that no one can be shown, speaks nothing.
@@ -484,7 +484,7 @@ export const register: Register = (on, options) => {
       description:
         'Speak a brief summary of each reply: on, ask, off, last, test [phrase], key, voice <id> [phrase], provider <elevenlabs|system>, or nothing to toggle',
       argumentHint:
-        '[on|ask|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
+        '[on|ask|auto|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]',
     })
     await $.command.register({
       name: SPEAK,
@@ -555,17 +555,18 @@ export const register: Register = (on, options) => {
       return shown(`Speaking a test line with ${await providerOf($)}.`)
     }
 
-    if (!['', 'on', 'ask', 'off'].includes(action)) {
+    if (!['', 'on', 'ask', 'auto', 'off'].includes(action)) {
       return shown(
-        `Usage: /${NAME} [on|ask|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]`,
+        `Usage: /${NAME} [on|ask|auto|off|last|test [phrase]|key|voice <id> [phrase]|provider <elevenlabs|system>]`,
       )
     }
 
     const turnOn =
-      action === '' ? !(await isOn($)) : action === 'on' || action === 'ask'
+      action === '' ? !(await isOn($)) : action !== 'off'
     await $.store.set(ENABLED, turnOn)
-    // `on` and `ask` choose how; a bare toggle keeps the way last chosen.
-    if (action === 'on') await $.store.set(MODE, 'auto')
+    // `ask` and `auto` choose how; `on` and a bare toggle keep the way last
+    // chosen, which is asking first until `auto` is picked.
+    if (action === 'auto') await $.store.set(MODE, 'auto')
     if (action === 'ask') await $.store.set(MODE, 'ask')
     const asks = turnOn && (await isAskMode($))
     $.ui.status(
